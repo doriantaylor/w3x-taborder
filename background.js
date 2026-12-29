@@ -1,0 +1,315 @@
+/* Background entry point.
+ *
+ * Runs as a Chrome MV3 service worker and as a Firefox MV3 event page
+ * from this same file: the manifest declares both `service_worker`
+ * and `scripts`, and each engine ignores the key it does not use.
+ *
+ * Both engines return promises from these APIs when no callback is
+ * passed, so nothing here sniffs function arity. That deliberate
+ * absence is the fix for #15: the old `tabs.move.length == 1` check
+ * mis-detected on some builds and broke at large tab counts.
+ */
+
+import { DomainIndex } from './lib/domain-index.js';
+import { sortWindow, groupToWindow } from './lib/actions.js';
+import { ROOT_ID, groupSubmenus, menuContexts } from './lib/menus.js';
+
+const api = typeof browser !== 'undefined' ? browser : chrome;
+
+const DEFAULTS = {
+    'context-menu': true,
+    'pinned-tabs': false,
+};
+
+/**
+ * Read preferences, applying defaults for anything unset. The old
+ * build defaulted the storage key to false but the sort path fell
+ * back to true; this is now the one source of truth.
+ * @returns {Promise<{ includePinned: boolean, contextMenu: boolean }>}
+ */
+async function prefs () {
+    const stored = await api.storage.sync.get(Object.keys(DEFAULTS));
+    const get = key => (key in stored ? stored[key] : DEFAULTS[key]);
+    return {
+        includePinned: get('pinned-tabs') === true,
+        contextMenu: get('context-menu') !== false,
+    };
+}
+
+/* The live index. Module scope, so it survives between events for as
+ * long as the background worker lives. */
+const index = new DomainIndex();
+
+/* Menu items this worker created, so a rebuild knows what to remove. */
+const created = new Set();
+
+/* What each dynamic menu item means. Rebuilt with the menu; handlers
+ * re-derive the tab list before acting rather than trusting this. */
+let handlers = new Map();
+
+let rebuildTimer = null;
+const REBUILD_DELAY = 250;
+
+/**
+ * Log a failure rather than letting it become an unhandled rejection,
+ * which in a service worker is invisible.
+ * @param {*} error
+ */
+function report (error) {
+    console.error(error);
+}
+
+/**
+ * Rebuild the index from every tab in every window.
+ * @returns {Promise<void>}
+ */
+async function rebuildIndex () {
+    index.rebuild(await api.tabs.query({}));
+}
+
+/**
+ * Rebuild the menu once index churn settles.
+ */
+function scheduleRebuild () {
+    if (rebuildTimer !== null) clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => {
+        rebuildTimer = null;
+        rebuildMenu().catch(report);
+    }, REBUILD_DELAY);
+}
+
+/**
+ * Create a context menu item, tolerating a duplicate id left behind
+ * by a previous service-worker incarnation.
+ * @param {object} spec
+ * @returns {Promise<void>}
+ */
+function createMenu (spec) {
+    return new Promise(resolve => {
+        api.contextMenus.create(spec, () => {
+            void api.runtime.lastError;
+            resolve();
+        });
+    });
+}
+
+/**
+ * Update a context menu item, tolerating its absence.
+ * @param {string} id
+ * @param {object} changes
+ * @returns {Promise<void>}
+ */
+function updateMenu (id, changes) {
+    return new Promise(resolve => {
+        api.contextMenus.update(id, changes, () => {
+            void api.runtime.lastError;
+            resolve();
+        });
+    });
+}
+
+/**
+ * Remove a context menu item, tolerating its absence. Chrome persists
+ * menu items across service-worker restarts, so a stale id is
+ * expected rather than exceptional.
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
+function removeMenu (id) {
+    return new Promise(resolve => {
+        api.contextMenus.remove(id, () => {
+            void api.runtime.lastError;
+            resolve();
+        });
+    });
+}
+
+/**
+ * The static skeleton. Recreated on install *and* on startup, because
+ * Firefox loses install-created menus across a disable/reenable.
+ * @returns {Promise<void>}
+ */
+async function createSkeleton () {
+    const contexts = menuContexts(api.contextMenus);
+
+    await removeMenu(ROOT_ID);
+    await createMenu({
+        id: ROOT_ID,
+        title: 'Group Tabs to Window',
+        contexts,
+        enabled: false,
+    });
+}
+
+/**
+ * Remove the dynamic items recorded from the last rebuild.
+ * @returns {Promise<void>}
+ */
+async function clearDynamic () {
+    for (const id of created) await removeMenu(id);
+    created.clear();
+    handlers = new Map();
+}
+
+/**
+ * Create one menu description and its children.
+ * @param {object} item
+ * @param {string[]} contexts
+ * @returns {Promise<void>}
+ */
+async function createItem (item, contexts) {
+    await createMenu({
+        id: item.id,
+        title: item.title,
+        parentId: item.parentId,
+        contexts,
+        enabled: item.enabled !== false,
+    });
+    created.add(item.id);
+    handlers.set(item.id, item);
+
+    if (item.children) {
+        for (const child of item.children) await createItem(child, contexts);
+    }
+}
+
+/**
+ * Rebuild the dynamic parts of the menu for the active tab.
+ * @returns {Promise<void>}
+ */
+async function rebuildMenu () {
+    const state = await prefs();
+    const contexts = menuContexts(api.contextMenus);
+
+    await clearDynamic();
+    await updateMenu(ROOT_ID, { enabled: false });
+
+    if (!state.contextMenu) return;
+
+    const [active] = await api.tabs.query({
+        active: true, lastFocusedWindow: true });
+    if (!active) return;
+
+    const windowTabs = await api.tabs.query({ windowId: active.windowId });
+
+    const group = groupSubmenus({
+        index,
+        active,
+        windowTabs,
+        includePinned: state.includePinned,
+    });
+
+    await updateMenu(ROOT_ID, { enabled: group.enabled });
+
+    for (const item of group.items) await createItem(item, contexts);
+}
+
+/* ------------------------------------------------------------------
+ * Events
+ * ------------------------------------------------------------------ */
+
+async function onInstalled () {
+    await api.storage.sync.set(DEFAULTS);
+    await createSkeleton();
+    await rebuildIndex();
+    await rebuildMenu();
+}
+
+async function onStartup () {
+    await createSkeleton();
+    await rebuildIndex();
+    await rebuildMenu();
+}
+
+api.runtime.onInstalled.addListener(() => onInstalled().catch(report));
+api.runtime.onStartup.addListener(() => onStartup().catch(report));
+
+api.action.onClicked.addListener(tab => {
+    prefs()
+        .then(state => sortWindow({ tabs: api.tabs, prefs: state }, tab.windowId))
+        .then(scheduleRebuild)
+        .catch(report);
+});
+
+api.tabs.onCreated.addListener(tab => {
+    index.ingest(tab);
+    scheduleRebuild();
+});
+
+api.tabs.onRemoved.addListener(tabId => {
+    index.forget(tabId);
+    scheduleRebuild();
+});
+
+api.tabs.onUpdated.addListener((tabId, info, tab) => {
+    if (tab) index.ingest(tab);
+    else index.forget(tabId);
+    scheduleRebuild();
+});
+
+api.tabs.onAttached.addListener(() => {
+    rebuildIndex().then(scheduleRebuild).catch(report);
+});
+
+api.tabs.onDetached.addListener(() => {
+    rebuildIndex().then(scheduleRebuild).catch(report);
+});
+
+api.tabs.onReplaced.addListener((added, removed) => {
+    index.forget(removed);
+    scheduleRebuild();
+});
+
+api.tabs.onMoved.addListener(() => {
+    scheduleRebuild();
+});
+
+api.tabs.onActivated.addListener(() => {
+    rebuildMenu().catch(report);
+});
+
+api.windows.onCreated.addListener(() => {
+    rebuildIndex().then(scheduleRebuild).catch(report);
+});
+
+api.storage.onChanged.addListener(() => {
+    rebuildMenu().catch(report);
+});
+
+api.contextMenus.onClicked.addListener((info, tab) => {
+    onClick(info, tab).catch(report);
+});
+
+/**
+ * Dispatch a menu click.
+ * @param {object} info
+ * @param {object} tab the tab the menu was invoked on
+ * @returns {Promise<void>}
+ */
+async function onClick (info, tab) {
+    if (info.menuItemId === ROOT_ID) {
+        await rebuildMenu();
+        return;
+    }
+
+    const item = handlers.get(info.menuItemId);
+    if (!item) return;
+
+    const context = tab || (await api.tabs.query({
+        active: true, lastFocusedWindow: true }))[0];
+
+    /* Re-derive from the live index, so a stale menu cannot act on
+     * tabs that have since closed or moved windows. */
+    const live = item.tabs.filter(candidate => index.get(candidate.id));
+
+    await groupToWindow(
+        { tabs: api.tabs, windows: api.windows },
+        live,
+        item.recycle === true);
+
+    if (context) await rebuildMenu();
+}
+
+/* Warm the index on boot, so an event page that woke for a reason
+ * other than a tab event still has one. */
+rebuildIndex().then(() => rebuildMenu()).catch(report);
