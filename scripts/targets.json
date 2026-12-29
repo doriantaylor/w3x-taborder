@@ -1,0 +1,39 @@
+{
+    "shared": [
+        "manifest.json",
+        "background.js",
+        "options.html",
+        "options.js",
+        "lib/uri.js",
+        "lib/sort.js",
+        "lib/domain-index.js",
+        "lib/menus.js",
+        "lib/actions.js",
+        "lib/dismiss.js",
+        "icons/tab-16.png",
+        "icons/tab-32.png",
+        "icons/tab-48.png",
+        "icons/tab-64.png",
+        "icons/tab-96.png",
+        "icons/tab-128.png",
+        "LICENSE",
+        "README.md"
+    ],
+
+    "targets": {
+        "firefox": {
+            "label": "Firefox",
+            "keep": [
+                "browser_specific_settings"
+            ],
+            "drop": []
+        },
+        "chrome": {
+            "label": "Chrome",
+            "keep": [],
+            "drop": [
+                "browser_specific_settings"
+            ]
+        }
+    }
+}

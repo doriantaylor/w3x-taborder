@@ -11,7 +11,11 @@
     },
     "license": "Apache-2.0",
     "scripts": {
-        "test": "node --test"
+        "test": "node --test",
+        "build": "node scripts/build.mjs"
+    },
+    "devDependencies": {
+        "fflate": "^0.8.4"
     },
     "engines": {
         "node": ">=20"
