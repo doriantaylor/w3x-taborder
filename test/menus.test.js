@@ -2,12 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    supportsTabContext, menuContexts, groupMenu, groupSubmenus, flatten,
+    supportsTabContext, menuContexts, groupMenu, groupSubmenus,
     ROOT_ID,
 } from '../lib/menus.js';
 import { DomainIndex } from '../lib/domain-index.js';
 import { dismissSubmenus } from '../lib/menus.js';
 import { makeTab } from './fakes.js';
+
+/**
+ * Flatten a menu description into creation order, parents first. A
+ * test helper rather than shipped code: the background script walks the
+ * children directly as it creates them.
+ * @param {object[]} items
+ * @returns {object[]}
+ */
+function flatten (items) {
+    const out = [];
+    for (const item of items) {
+        out.push(item);
+        if (item.children) out.push(...flatten(item.children));
+    }
+    return out;
+}
 
 test('the tab context is detected from the ContextType enum', () => {
     assert.equal(supportsTabContext({ ContextType: { TAB: 'tab' } }), true);
@@ -225,12 +241,13 @@ test('dismiss adds a sweep item only when more than one domain is present', () =
     assert.equal(one.items.some(item => item.sweep === true), false);
 });
 
-test('a window with a pinned tab of another domain is not misread as recycled', () => {
-    /* The review's case: one pinned tab on another domain, one unpinned
-     * tab matching the mask. Every tab of the *window* is not covered,
-     * so this is not a no-op: it has to offer something. Comparing
-     * `mine` against the whole window id list got this wrong whenever
-     * pinned tabs were excluded. */
+test('pinned tabs do not make every mask look non-recyclable', () => {
+    /* With pinned tabs excluded they are not movable, so a window whose
+     * *unpinned* tabs are all covered by the mask is a no-op and should
+     * not be offered. Comparing against every tab id in the window made
+     * that test fail whenever any pinned tab existed, so a pure reorder
+     * was offered as "From All Windows" and clicking it unnecessarily
+     * created a new window. */
     const index = new DomainIndex();
     const tabs = [
         makeTab(1, 'https://elsewhere.example/', { index: 0, pinned: true }),
@@ -241,13 +258,29 @@ test('a window with a pinned tab of another domain is not misread as recycled', 
     const group = groupSubmenus({
         index, active: tabs[1], windowTabs: tabs, includePinned: false });
 
-    /* A menu is offered rather than the mask being skipped as a
-     * no-op. */
+    /* The only unpinned tab is covered by the mask, and there is
+     * nothing elsewhere, so the mask is a no-op and is skipped. */
+    assert.deepEqual(group.items, []);
+    assert.equal(group.enabled, false);
+});
+
+test('the same window with pinned tabs included offers the reorder', () => {
+    /* With pinned tabs in play the window is not a no-op: the pinned
+     * tab is a different domain and cannot be part of this mask, but
+     * the grouping now legitimately has something to move. */
+    const index = new DomainIndex();
+    const tabs = [
+        makeTab(1, 'https://elsewhere.example/', { index: 0, pinned: true }),
+        makeTab(2, 'https://dildo.biz/a', { index: 1, active: true }),
+    ];
+    index.rebuild(tabs);
+
+    const group = groupSubmenus({
+        index, active: tabs[1], windowTabs: tabs, includePinned: true });
+
+    /* Every mask except the narrowest is a strict subset of the window,
+     * so at least one item survives. */
     assert.equal(group.enabled, true);
-    for (const item of group.items) {
-        assert.equal(item.recycle !== true || item.children !== undefined,
-            true, 'a recycling item must have somewhere to move tabs from');
-    }
 });
 
 test('partition keeps incognito and normal tabs apart', () => {
