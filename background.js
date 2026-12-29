@@ -11,8 +11,10 @@
  */
 
 import { DomainIndex } from './lib/domain-index.js';
-import { sortWindow, groupToWindow } from './lib/actions.js';
-import { ROOT_ID, groupSubmenus, menuContexts } from './lib/menus.js';
+import { UndoState, sortWindow, undoSorted, groupToWindow } from './lib/actions.js';
+import {
+    ROOT_ID, UNDO_ID, groupSubmenus, menuContexts,
+} from './lib/menus.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 
@@ -39,6 +41,11 @@ async function prefs () {
 /* The live index. Module scope, so it survives between events for as
  * long as the background worker lives. */
 const index = new DomainIndex();
+
+/* The one-shot undo. Also module scope, and also lost when the worker
+ * does: after a restart no undo is offered, and the menu item is
+ * correctly disabled. */
+const undo = new UndoState();
 
 /* Menu items this worker created, so a rebuild knows what to remove. */
 const created = new Set();
@@ -139,6 +146,14 @@ async function createSkeleton () {
         contexts,
         enabled: false,
     });
+
+    await removeMenu(UNDO_ID);
+    await createMenu({
+        id: UNDO_ID,
+        title: 'Undo Last Sort',
+        contexts,
+        enabled: false,
+    });
 }
 
 /**
@@ -183,6 +198,7 @@ async function rebuildMenu () {
 
     await clearDynamic();
     await updateMenu(ROOT_ID, { enabled: false });
+    await updateMenu(UNDO_ID, { enabled: undo.available });
 
     if (!state.contextMenu) return;
 
@@ -226,18 +242,21 @@ api.runtime.onStartup.addListener(() => onStartup().catch(report));
 
 api.action.onClicked.addListener(tab => {
     prefs()
-        .then(state => sortWindow({ tabs: api.tabs, prefs: state }, tab.windowId))
+        .then(state => sortWindow(
+            { tabs: api.tabs, prefs: state, undo }, tab.windowId))
         .then(scheduleRebuild)
         .catch(report);
 });
 
 api.tabs.onCreated.addListener(tab => {
     index.ingest(tab);
+    undo.invalidate();
     scheduleRebuild();
 });
 
 api.tabs.onRemoved.addListener(tabId => {
     index.forget(tabId);
+    undo.invalidate();
     scheduleRebuild();
 });
 
@@ -248,19 +267,26 @@ api.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 api.tabs.onAttached.addListener(() => {
+    undo.invalidate();
     rebuildIndex().then(scheduleRebuild).catch(report);
 });
 
 api.tabs.onDetached.addListener(() => {
+    undo.invalidate();
     rebuildIndex().then(scheduleRebuild).catch(report);
 });
 
 api.tabs.onReplaced.addListener((added, removed) => {
     index.forget(removed);
+    undo.invalidate();
     scheduleRebuild();
 });
 
 api.tabs.onMoved.addListener(() => {
+    /* The sort's own moves happen inside the guard and leave the
+     * snapshot alone; anything else invalidates it and disables the
+     * undo item. */
+    if (undo.invalidate()) updateMenu(UNDO_ID, { enabled: false }).catch(report);
     scheduleRebuild();
 });
 
@@ -288,6 +314,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
  */
 async function onClick (info, tab) {
     if (info.menuItemId === ROOT_ID) {
+        await rebuildMenu();
+        return;
+    }
+
+    if (info.menuItemId === UNDO_ID) {
+        await undoSorted({ tabs: api.tabs, undo });
         await rebuildMenu();
         return;
     }

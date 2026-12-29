@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { sortWindow, groupToWindow } from '../lib/actions.js';
+import { sortWindow, groupToWindow, undoSorted, UndoState } from '../lib/actions.js';
 import { fakeTabs, fakeWindows, makeTab } from './fakes.js';
 
 /**
