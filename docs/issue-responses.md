@@ -72,15 +72,21 @@ rewrite; #13 and the bookmark work land after it.
 > Reworked, but please read the version note before retesting, because
 > the build may not run on the browser you were testing with.
 >
-> The build now needs Firefox 121 or better. One manifest serves both
-> Firefox and Chrome, which means it declares a service worker
-> alongside the background scripts; Firefox below 121 refuses to start
-> the background at all when that key is present. Waterfox G6 is
-> historically based on Firefox 115, which is below that floor — in
-> that case no build of this extension can run there until Waterfox
-> rebases, and the failure you would see is the extension not starting,
-> not the tab-count problem. **Could you check which Firefox engine your
-> Waterfox build is based on?** `about:support` gives the version.
+> The build now needs Firefox 128 or better. Two things set that floor.
+> One manifest serves both Firefox and Chrome, so it declares a service
+> worker alongside the background scripts; Firefox ignores the service
+> worker and runs the scripts, and 121 is the oldest that tolerates the
+> pairing. The manifest also has to carry Firefox's new
+> `data_collection_permissions` declaration, which AMO requires and
+> which Firefox 127 and below reject outright. 128 is the lowest version
+> satisfying both, and it is Mozilla's own recommendation.
+>
+> That matters for you because Waterfox G6 is historically based on
+> Firefox 115, which is below the floor — in that case no build of this
+> extension can run there until Waterfox rebases, and the failure you
+> would see is the extension not starting at all, not the tab-count
+> problem. **Could you check which Firefox engine your Waterfox build is
+> based on?** `about:support` gives the version.
 >
 > On the actual bug: the old code sniffed function arity to decide
 > whether an API took a callback or returned a promise
@@ -93,7 +99,7 @@ rewrite; #13 and the bookmark work land after it.
 > single moves in descending target-index order. A 600-tab window is
 > covered by a test.
 >
-> If you can retest on a Firefox 121 or better, I would like to know
+> If you can retest on Firefox 128 or better, I would like to know
 > whether it still misbehaves at that count.
 
 ## #11 — insertAfterCurrent
@@ -155,6 +161,6 @@ rewrite; #13 and the bookmark work land after it.
 > No tracking, no network access, no account. Settings sync with your
 > browser profile and go nowhere else.
 >
-> Requires Firefox 121 or better, or Chromium 150 or better for the
+> Requires Firefox 128 or better, or Chromium 150 or better for the
 > full context menu experience (older Chromium works, with the menus on
 > the toolbar button instead).

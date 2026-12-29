@@ -70,14 +70,35 @@ leftover from an earlier Chrome attempt and nothing ever consulted it.
 
 ## Requirements
 
-- **Firefox 121 or better.** Below that, Firefox refuses to start the
-  background page of a manifest that carries a `service_worker` key at
-  all, which is how one manifest serves both browsers. The Gecko id is
-  declared with `strict_min_version` accordingly. Note that Firefox
-  forks lag their upstream base: a Waterfox release built on Firefox
-  115 cannot run this build, regardless of the Waterfox version number.
+- **Firefox 128 or better.** The manifest carries a `service_worker` key
+  alongside the traditional `background.scripts`, which is how one
+  manifest serves both browsers. Firefox ignores the former and runs
+  the latter. The floor is 128 rather than the lower bound Firefox would
+  tolerate for that, because the manifest also declares
+  `data_collection_permissions` (below), and Firefox 127 and earlier
+  **reject** a manifest carrying that key rather than ignoring it. 128 is
+  also Mozilla's own recommendation for that pairing.
+
+  Note that Firefox forks lag their upstream base: a Waterfox release
+  built on Firefox 115 cannot run this build, regardless of the Waterfox
+  version number, because 115 is below the floor.
 - **Chromium 150 or better** for the complete experience, though older
   versions load and work with one limitation below.
+
+### Why `data_collection_permissions` says `none`
+
+Add-on Marketplace requires new extensions to declare what data they
+collect. This one collects nothing: it has no network code at all, makes
+no requests, and has no account or analytics. The optional `bookmarks`
+permission exists so that tabs you ask to dismiss can be filed into a
+folder you chose — it is not a channel for anything to leave your
+machine. `"required": ["none"]` is therefore the honest declaration, not
+a shortcut.
+
+`web-ext lint` will still warn that the key is unsupported by the
+declared minimum version (it needs 140 to be *recognised*). That warning
+is expected and harmless: the key is inert below 140, and the floor of
+128 is what keeps Firefox 128–139 working at all.
 
 ### The Chromium 150 floor, and what happens below it
 

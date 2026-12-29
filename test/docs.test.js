@@ -29,7 +29,7 @@ test('the README documents the feature set and both version floors (AC.12)', asy
 
     /* And the two floors, since a reader who installs on an older
      * build gets a confusing failure otherwise. */
-    assert.match(text, /Firefox 121/);
+    assert.match(text, /Firefox 128/);
     assert.match(text, /Chromium 150/);
 
     /* The one behaviour that changed with the menu rework. */
