@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
     covers, matchingDomains, folderUrlSet, resolveMap, dismissInto, sweep,
-    flattenFolders,
+    flattenFolders, isFolder,
 } from '../lib/dismiss.js';
 import { normalizeUrl } from '../lib/uri.js';
 import { fakeBookmarks, makeTab } from './fakes.js';
@@ -251,4 +251,36 @@ test('flattenFolders handles an empty or childless tree', () => {
     assert.deepEqual(
         flattenFolders([{ id: 'r', type: 'folder', title: '', children: [] }]),
         [{ id: 'r', title: '[Root]', depth: 0 }]);
+});
+
+test('the folder walk works on a Chrome-shaped tree, which has no type', async () => {
+    /* Chrome's BookmarkTreeNode has no `type` property at all: the docs
+     * list id, title, url, children, dates, index, syncing and so on,
+     * but not type. A walk that filters on `type === 'folder'` renders
+     * an empty picker there, and does it silently. Folders are
+     * therefore detected by the absence of a url. */
+    const tree = [{
+        id: '0', title: '', children: [
+            { id: '1', title: 'Bookmarks Bar', children: [
+                { id: '2', title: 'A page', url: 'https://example.com/' },
+                { id: '3', title: 'A folder', children: [] },
+            ] },
+        ],
+    }];
+
+    assert.deepEqual(flattenFolders(tree), [
+        { id: '0', title: '[Root]', depth: 0 },
+        { id: '1', title: 'Bookmarks Bar', depth: 1 },
+        { id: '3', title: 'A folder', depth: 2 },
+    ]);
+});
+
+test('isFolder copes with both engines and with bookmarks', () => {
+    /* Chrome shape. */
+    assert.equal(isFolder({ id: '1', title: 'f', children: [] }), true);
+    assert.equal(isFolder({ id: '2', title: 'b', url: 'https://x/' }), false);
+    /* Firefox shape. */
+    assert.equal(isFolder({ id: '3', title: 'f', type: 'folder', children: [] }), true);
+    assert.equal(isFolder({ id: '4', title: 'b', type: 'bookmark', url: 'https://x/' }), false);
+    assert.equal(isFolder(null), false);
 });
