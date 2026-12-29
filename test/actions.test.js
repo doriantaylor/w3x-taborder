@@ -105,6 +105,40 @@ test('grouping to a new window creates it around the seed and never reloads (#2)
     assertOnlyAllowedCalls(tabs);
 });
 
+test('grouping re-pins tabs after a cross-window move (#17)', async () => {
+    const tabs = fakeTabs([
+        makeTab(1, 'https://a.example/', { index: 0, pinned: true }),
+        makeTab(2, 'https://b.example/', { index: 1 }),
+    ]);
+    const windows = fakeWindows();
+
+    const targets = [
+        { ...tabs.tabs[0], windowId: 2 },
+        { ...tabs.tabs[1], windowId: 2 },
+    ];
+
+    const result = await groupToWindow(
+        { tabs, windows }, targets, false, true);
+
+    /* Pin state does not survive the move, so it is re-applied. */
+    const updates = tabs.log.filter(([method]) => method === 'update');
+    assert.deepEqual(updates, [['update', 1, { pinned: true }]]);
+    assert.deepEqual(result.placed, [1, 2]);
+});
+
+test('grouping does not touch pin state when pinned tabs are excluded', async () => {
+    const tabs = fakeTabs([
+        makeTab(1, 'https://a.example/', { index: 0, pinned: false }),
+        makeTab(2, 'https://b.example/', { index: 1 }),
+    ]);
+    const windows = fakeWindows();
+
+    await groupToWindow({ tabs, windows }, tabs.tabs, false, false);
+
+    const updates = tabs.log.filter(([method]) => method === 'update');
+    assert.deepEqual(updates, [], 'no update calls expected');
+});
+
 test('grouping into a recycled window appends after the existing tabs', async () => {
     const tabs = fakeTabs([
         makeTab(1, 'https://a.example/', { index: 0 }),

@@ -302,10 +302,12 @@ async function onClick (info, tab) {
      * tabs that have since closed or moved windows. */
     const live = item.tabs.filter(candidate => index.get(candidate.id));
 
+    const state = await prefs();
     await groupToWindow(
         { tabs: api.tabs, windows: api.windows },
         live,
-        item.recycle === true);
+        item.recycle === true,
+        state.includePinned);
 
     if (context) await rebuildMenu();
 }
