@@ -32,6 +32,13 @@ the mapping section stays hidden until bookmark access is granted.
 Load the Firefox package via `about:debugging` → *This Firefox* →
 *Load Temporary Add-on*.
 
+### Does it load at all
+
+| # | Step | Expected | Result |
+| --- | --- | --- | --- |
+| F0a | `npx web-ext lint` against the unpacked Firefox package. | `errors: 0`. Three warnings are expected and harmless: `BACKGROUND_SERVICE_WORKER_IGNORED` (the key is there for Chrome and Firefox ignores it by design) and two version-key warnings from the declaration needing Firefox 140 to be *recognised*. | pass — run 2026-12-29: 0 errors, those three warnings |
+| F0b | The question lint cannot answer: load the package and confirm the *background actually starts*. A manifest declaring both `service_worker` and `scripts` is the whole basis for one code base in two browsers, and nothing else checks it. | The toolbar button responds to a click, and right-clicking a tab shows the menus. If the background did not start, neither would happen. | |
+
 ### Sorting — AC.2, AC.3
 
 | # | Step | Expected | Result |
