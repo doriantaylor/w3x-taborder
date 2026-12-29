@@ -224,3 +224,52 @@ test('dismiss adds a sweep item only when more than one domain is present', () =
         active: two[0], windowTabs: [two[0]], map, permitted: true });
     assert.equal(one.items.some(item => item.sweep === true), false);
 });
+
+test('a window with a pinned tab of another domain is not misread as recycled', () => {
+    /* The review's case: one pinned tab on another domain, one unpinned
+     * tab matching the mask. Every tab of the *window* is not covered,
+     * so this is not a no-op: it has to offer something. Comparing
+     * `mine` against the whole window id list got this wrong whenever
+     * pinned tabs were excluded. */
+    const index = new DomainIndex();
+    const tabs = [
+        makeTab(1, 'https://elsewhere.example/', { index: 0, pinned: true }),
+        makeTab(2, 'https://dildo.biz/a', { index: 1, active: true }),
+    ];
+    index.rebuild(tabs);
+
+    const group = groupSubmenus({
+        index, active: tabs[1], windowTabs: tabs, includePinned: false });
+
+    /* A menu is offered rather than the mask being skipped as a
+     * no-op. */
+    assert.equal(group.enabled, true);
+    for (const item of group.items) {
+        assert.equal(item.recycle !== true || item.children !== undefined,
+            true, 'a recycling item must have somewhere to move tabs from');
+    }
+});
+
+test('partition keeps incognito and normal tabs apart', () => {
+    const index = new DomainIndex();
+    const normal = makeTab(1, 'https://dildo.biz/a', { index: 0, active: true });
+    const secret = {
+        ...makeTab(2, 'https://dildo.biz/b', { index: 0, windowId: 2 }),
+        incognito: true,
+    };
+    index.rebuild([normal, secret]);
+
+    const group = groupSubmenus({
+        index, active: normal, windowTabs: [normal], includePinned: false });
+
+    /* The incognito tab must not appear as an "elsewhere" destination:
+     * neither engine can move tabs across profiles, so offering it
+     * would promise a move that fails. */
+    for (const item of flatten(group.items)) {
+        if (!item.tabs) continue;
+        for (const tab of item.tabs) {
+            assert.notEqual(tab.id, 2,
+                'an incognito tab was offered as a destination');
+        }
+    }
+});
