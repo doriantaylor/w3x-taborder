@@ -52,7 +52,10 @@ test('the most specific mapping wins for a tab', () => {
 test('the folder URL set is normalized and ignores subfolders', async () => {
     const bookmarks = fakeBookmarks();
     bookmarks.nodes.get('a').children = ['pre-1', 'pre-2'];
-    bookmarks.nodes.set('pre-1', { id: 'pre-1', type: 'bookmark', url: 'HTTPS://Example.COM:443/' });
+    bookmarks.nodes.set('pre-1', {
+        id: 'pre-1', type: 'bookmark',
+        url: 'HTTPS://Example.COM:443/',
+    });
     bookmarks.nodes.set('pre-2', { id: 'pre-2', type: 'folder', title: 'nested' });
 
     const set = await folderUrlSet(bookmarks, 'a');

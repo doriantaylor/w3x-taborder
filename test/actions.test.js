@@ -69,7 +69,8 @@ test('sorting leaves pinned tabs alone when they are excluded', async () => {
 test('sorting a 600-tab window completes and reorders (#15)', async () => {
     const initial = [];
     for (let i = 0; i < 600; i++) {
-        initial.push(makeTab(i, `https://h${String(599 - i).padStart(3, '0')}.example/`, { index: i }));
+        const host = `h${String(599 - i).padStart(3, '0')}.example`;
+        initial.push(makeTab(i, `https://${host}/`, { index: i }));
     }
     const tabs = fakeTabs(initial);
 
