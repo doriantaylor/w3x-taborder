@@ -17,9 +17,15 @@ Legend for Result: `pass`, `fail` (with a note), `n/a`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| All logic tests | `pnpm test` | pass (108 tests) |
-| Both packages build, byte-identically | `pnpm build` then `pnpm test` | pass |
-| Chrome package loads, worker boots, options page renders, permission gated | `node scripts/smoke.mjs` | pass on Chromium 156.0.8078.4 |
+| All logic tests | `pnpm test` | pass (118 tests) |
+| Both packages build, byte-identically | `pnpm build` twice, compare sha256 | pass |
+| Chrome package loads, worker boots, options page renders, permission gated | `node scripts/smoke.mjs` | pass on Chromium 156.0.8078.4, 0 worker errors, `tab` context supported |
+
+The Chromium run above is real: it loaded the built
+`dist/w3x-taborder-0.3.0-chrome.zip` unpacked, waited for the service
+worker, read the storage defaults back out of it, loaded the options
+page over `chrome-extension://` and counted its controls, and confirmed
+the mapping section stays hidden until bookmark access is granted.
 
 ## Firefox
 
