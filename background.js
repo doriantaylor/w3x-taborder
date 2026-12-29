@@ -12,8 +12,10 @@
 
 import { DomainIndex } from './lib/domain-index.js';
 import { UndoState, sortWindow, undoSorted, groupToWindow } from './lib/actions.js';
+import { dismissInto, sweep, resolveMap } from './lib/dismiss.js';
 import {
-    ROOT_ID, UNDO_ID, groupSubmenus, menuContexts,
+    ROOT_ID, UNDO_ID, DISMISS_ROOT_ID, DISMISS_SWEEP_ID,
+    groupSubmenus, dismissSubmenus, menuContexts,
 } from './lib/menus.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -154,6 +156,14 @@ async function createSkeleton () {
         contexts,
         enabled: false,
     });
+
+    await removeMenu(DISMISS_ROOT_ID);
+    await createMenu({
+        id: DISMISS_ROOT_ID,
+        title: 'Dismiss Tabs to Bookmarks',
+        contexts,
+        enabled: false,
+    });
 }
 
 /**
@@ -218,6 +228,35 @@ async function rebuildMenu () {
     await updateMenu(ROOT_ID, { enabled: group.enabled });
 
     for (const item of group.items) await createItem(item, contexts);
+
+    const dismiss = await buildDismiss(active, windowTabs);
+    await updateMenu(DISMISS_ROOT_ID, { enabled: dismiss.enabled });
+
+    for (const item of dismiss.items) await createItem(item, contexts);
+}
+
+/**
+ * Gather what the dismiss subtree needs: the stored mapping, whether
+ * bookmarks access has been granted, and the mapped folders that still
+ * exist.
+ * @param {object} active
+ * @param {object[]} windowTabs
+ * @returns {Promise<{ enabled: boolean, items: object[],
+ *     needsPermission: boolean }>}
+ */
+async function buildDismiss (active, windowTabs) {
+    const permitted = await api.permissions.contains({
+        permissions: ['bookmarks'] });
+
+    const stored = await api.storage.sync.get('dismiss-map');
+    const map = stored['dismiss-map'] || {};
+
+    /* Without permission there is nothing to resolve, and asking
+     * would be a needless failure. */
+    const resolved = permitted ? await resolveMap(api.bookmarks, map) : {};
+
+    return dismissSubmenus({
+        active, windowTabs, map: resolved, permitted });
 }
 
 /* ------------------------------------------------------------------
@@ -324,8 +363,30 @@ async function onClick (info, tab) {
         return;
     }
 
+    if (info.menuItemId === DISMISS_ROOT_ID) {
+        /* Clicking the disabled root is how a user discovers the
+         * feature before granting the permission, so send them
+         * somewhere they can grant it. */
+        await api.runtime.openOptionsPage();
+        return;
+    }
+
+    if (info.menuItemId === DISMISS_SWEEP_ID) {
+        await runSweep(tab);
+        return;
+    }
+
     const item = handlers.get(info.menuItemId);
     if (!item) return;
+
+    if (item.domain !== undefined && item.folderId !== undefined) {
+        await dismissInto(
+            { bookmarks: api.bookmarks, tabs: api.tabs },
+            item.folderId,
+            item.tabs);
+        await rebuildMenu();
+        return;
+    }
 
     const context = tab || (await api.tabs.query({
         active: true, lastFocusedWindow: true }))[0];
@@ -347,3 +408,38 @@ async function onClick (info, tab) {
 /* Warm the index on boot, so an event page that woke for a reason
  * other than a tab event still has one. */
 rebuildIndex().then(() => rebuildMenu()).catch(report);
+
+/**
+ * Sweep every mapped tab in the window the menu was invoked on.
+ *
+ * The mapping is re-read here rather than taken from the menu, and the
+ * window's tabs are re-queried, so a sweep acts on the window as it is
+ * now.
+ * @param {object} [tab] the tab the menu was invoked on
+ * @returns {Promise<void>}
+ */
+async function runSweep (tab) {
+    const [active] = await api.tabs.query({
+        active: true, lastFocusedWindow: true });
+    const windowId = tab ? tab.windowId : active && active.windowId;
+    if (windowId === undefined) return;
+
+    const stored = await api.storage.sync.get('dismiss-map');
+    const map = stored['dismiss-map'] || {};
+    if (Object.keys(map).length === 0) return;
+
+    const windowTabs = await api.tabs.query({ windowId });
+
+    /* Drop mappings whose folder has gone, so a sweep never attempts
+     * to file into a folder that no longer exists. */
+    const resolved = await resolveMap(api.bookmarks, map);
+    const live = {};
+    for (const [domain, target] of Object.entries(resolved)) {
+        if (target.title !== null) live[domain] = target.folderId;
+    }
+
+    await sweep({ bookmarks: api.bookmarks, tabs: api.tabs }, live,
+        windowTabs);
+
+    await rebuildMenu();
+}

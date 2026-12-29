@@ -6,6 +6,7 @@ import {
     ROOT_ID,
 } from '../lib/menus.js';
 import { DomainIndex } from '../lib/domain-index.js';
+import { dismissSubmenus } from '../lib/menus.js';
 import { makeTab } from './fakes.js';
 
 test('the tab context is detected from the ContextType enum', () => {
@@ -157,4 +158,69 @@ test('every described item hangs off the root or another described item', () => 
         assert.ok(item.parentId === ROOT_ID || known.has(item.parentId),
             `${item.id} has an unknown parent ${item.parentId}`);
     }
+});
+
+test('dismiss offers one item per mapped domain with tabs here (AC.8)', () => {
+    const windowTabs = [
+        makeTab(1, 'https://example.com/a', { active: true }),
+        makeTab(2, 'https://www.example.com/b'),
+        makeTab(3, 'https://other.example/c'),
+    ];
+    const map = {
+        'example.com': { folderId: 'a', title: 'Folder A' },
+        'other.example': { folderId: 'b', title: 'Folder B' },
+    };
+
+    const dismiss = dismissSubmenus({
+        active: windowTabs[0], windowTabs, map, permitted: true });
+
+    const titles = dismiss.items.map(item => item.title);
+    assert.ok(titles.some(t => t.startsWith('example.com')
+        && t.includes('Folder A') && t.includes('(2)')));
+    assert.ok(titles.some(t => t.startsWith('other.example')
+        && t.includes('(1)')));
+});
+
+test('dismiss skips a mapping whose folder has vanished (AC.8)', () => {
+    const windowTabs = [makeTab(1, 'https://example.com/a', { active: true })];
+    const dismiss = dismissSubmenus({
+        active: windowTabs[0],
+        windowTabs,
+        map: { 'example.com': { folderId: 'gone', title: null } },
+        permitted: true,
+    });
+    assert.deepEqual(dismiss.items, []);
+    assert.equal(dismiss.enabled, false);
+});
+
+test('dismiss is disabled, not absent, without permission (AC.10)', () => {
+    const windowTabs = [makeTab(1, 'https://example.com/a', { active: true })];
+    const dismiss = dismissSubmenus({
+        active: windowTabs[0],
+        windowTabs,
+        map: { 'example.com': { folderId: 'a', title: 'Folder A' } },
+        permitted: false,
+    });
+    assert.equal(dismiss.enabled, false);
+    assert.equal(dismiss.needsPermission, true);
+    /* The items are still described, so the feature is discoverable. */
+    assert.equal(dismiss.items.length, 1);
+});
+
+test('dismiss adds a sweep item only when more than one domain is present', () => {
+    const two = [
+        makeTab(1, 'https://example.com/a', { active: true }),
+        makeTab(2, 'https://other.example/b'),
+    ];
+    const map = {
+        'example.com': { folderId: 'a', title: 'A' },
+        'other.example': { folderId: 'b', title: 'B' },
+    };
+    const many = dismissSubmenus({
+        active: two[0], windowTabs: two, map, permitted: true });
+    assert.ok(many.items.some(item => item.sweep === true));
+
+    const one = dismissSubmenus({
+        active: two[0], windowTabs: [two[0]], map, permitted: true });
+    assert.equal(one.items.some(item => item.sweep === true), false);
 });

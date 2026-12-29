@@ -7,7 +7,7 @@
       body {
           font: menu;
           margin: 1.5em;
-          max-width: 40em;
+          max-width: 44em;
       }
       h1 {
           font-size: 1.3em;
@@ -25,7 +25,7 @@
       p {
           margin: 0.5em 0;
       }
-      label {
+      label.check {
           display: block;
           margin: 0.35em 0;
       }
@@ -33,6 +33,39 @@
           color: #555;
           font-size: 0.9em;
           margin-left: 1.6em;
+      }
+      table {
+          border-collapse: collapse;
+          width: 100%;
+      }
+      th, td {
+          padding: 0.3em 0.4em;
+          text-align: left;
+          vertical-align: middle;
+      }
+      th {
+          font-weight: normal;
+          color: #555;
+          border-bottom: 1px solid #ccc;
+      }
+      input[type="text"], select {
+          font: inherit;
+          max-width: 100%;
+      }
+      td.domain input {
+          width: 14em;
+      }
+      td.folder select {
+          width: 16em;
+      }
+      .missing {
+          color: #a00;
+      }
+      button {
+          font: inherit;
+      }
+      .hidden {
+          display: none;
       }
     </style>
   </head>
@@ -42,11 +75,11 @@
     <form id="prefs">
       <fieldset>
         <legend>Behaviour</legend>
-        <label>
+        <label class="check">
           <input id="context-menu" type="checkbox"/>
           Enable the <q>group tabs to window</q> context menu
         </label>
-        <label>
+        <label class="check">
           <input id="pinned" type="checkbox"/>
           Include pinned tabs when sorting and grouping
         </label>
@@ -57,6 +90,54 @@
         </p>
       </fieldset>
     </form>
+
+    <fieldset>
+      <legend>Dismiss Tabs to Bookmarks</legend>
+
+      <p>
+        This extension can close tabs after filing them under bookmark
+        folders you choose. Filing tabs into your bookmarks is the only
+        thing it uses bookmark access for, and it never reads, edits or
+        deletes a bookmark that this feature did not create.
+      </p>
+      <p>
+        Bookmark access is optional and is not requested when you
+        install. Grant it when you want to use the feature; you can
+        revoke it at any time from your browser's extension settings.
+      </p>
+
+      <p>
+        <button id="grant" type="button">Grant bookmark access</button>
+        <span id="granted" class="hidden">Bookmark access granted.</span>
+      </p>
+
+      <div id="mapping-section">
+        <p>
+          Map a domain to the folder its tabs should be filed under. A
+          domain matches itself and any subdomain, so
+          <code>example.com</code> covers <code>www.example.com</code>.
+        </p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>Folder</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="mapping"></tbody>
+        </table>
+
+        <p>
+          <button id="add" type="button">Add mapping</button>
+        </p>
+      </div>
+
+      <p id="no-permission" class="note hidden">
+        Grant bookmark access to choose folders.
+      </p>
+    </fieldset>
 
     <script type="module" src="options.js"></script>
   </body>
