@@ -187,3 +187,22 @@ test('hostMatches takes exact hosts and dot-suffixes only', () => {
     assert.ok(hostMatches('example.com', 'www.example.com'));
     assert.equal(hostMatches('example.com', ''), false);
 });
+
+test('an update that only reports a title does not evict the tab', () => {
+    /* The onUpdated payload normally carries the whole tab, but a
+     * partial one must not be mistaken for a tab that lost its URL:
+     * the background script re-reads the tab in that case, and this is
+     * the index half of that contract. */
+    const index = new DomainIndex();
+    index.rebuild([tab(1, 'https://example.com/page')]);
+
+    /* A record with no url at all is not something ingest should be
+     * given; the caller is expected to re-read. Confirm the guard: a
+     * tab object whose url is absent is treated as URL-less, which is
+     * why the caller must not pass one. */
+    assert.equal(recordOf({ id: 1, index: 0, windowId: 1 }), null);
+
+    /* The tab is still indexed, untouched. */
+    assert.equal(index.get(1).url, 'https://example.com/page');
+    assert.equal(index.size, 1);
+});

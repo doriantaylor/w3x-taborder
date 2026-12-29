@@ -300,8 +300,19 @@ api.tabs.onRemoved.addListener(tabId => {
 });
 
 api.tabs.onUpdated.addListener((tabId, info, tab) => {
-    if (tab) index.ingest(tab);
-    else index.forget(tabId);
+    /* Both engines hand over a full tab here, but a partial payload
+     * would be indistinguishable from a tab that lost its URL, and
+     * evicting a live tab from the index on a title change is not a
+     * failure worth risking. Absent URL: re-read the tab instead. */
+    if (tab && typeof tab.url === 'string') {
+        index.ingest(tab);
+    }
+    else if (tab && tab.url === undefined) {
+        api.tabs.get(tabId).then(full => index.ingest(full)).catch(report);
+    }
+    else {
+        index.forget(tabId);
+    }
     scheduleRebuild();
 });
 
