@@ -1,5 +1,9 @@
 syntax: glob
 web-ext-artifacts
 .web-extension-id
-\#*\#
-.\#*
+dist/
+node_modules/
+#*#
+.#*
+*~
+*.swp
