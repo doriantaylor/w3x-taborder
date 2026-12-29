@@ -63,5 +63,26 @@ test('the source manifest keeps the Gecko id and the Firefox floor', async () =>
     assert.equal(
         m.browser_specific_settings.gecko.id,
         '{99d1b038-84d5-4cf3-a785-9dad767ca337}');
-    assert.equal(m.browser_specific_settings.gecko.strict_min_version, '121.0');
+    assert.equal(m.browser_specific_settings.gecko.strict_min_version, '128.0');
+});
+
+test('the AMO data-collection declaration is present and honest', async () => {
+    const m = await manifest();
+    const decl = m.browser_specific_settings.gecko.data_collection_permissions;
+
+    /* AMO requires this for new extensions. The extension collects
+     * nothing: it has no network code at all, and the optional
+     * bookmarks permission exists so tabs can be filed at the user's
+     * request, not so anything can be read out and sent. `none` is
+     * therefore the truthful value. */
+    assert.deepEqual(decl, { required: ['none'] });
+
+    /* The pair has to stay consistent: Firefox 127 and below *errors*
+     * on this property rather than ignoring it, so a floor at or below
+     * 127 with the declaration present would be a manifest that refuses
+     * to install. */
+    const floor = Number(
+        m.browser_specific_settings.gecko.strict_min_version.split('.')[0]);
+    assert.ok(floor > 127,
+        `a floor of ${floor} errors on data_collection_permissions`);
 });
