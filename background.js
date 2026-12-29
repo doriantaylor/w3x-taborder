@@ -320,17 +320,25 @@ api.tabs.onUpdated.addListener((tabId, info, tab) => {
     /* Both engines hand over a full tab here, but a partial payload
      * would be indistinguishable from a tab that lost its URL, and
      * evicting a live tab from the index on a title change is not a
-     * failure worth risking. Absent URL: re-read the tab instead. */
+     * failure worth risking. Absent URL: re-read the tab, and only then
+     * schedule the rebuild, so the menu is not rebuilt against the stale
+     * record. */
     if (tab && typeof tab.url === 'string') {
         index.ingest(tab);
+        scheduleRebuild();
     }
     else if (tab && tab.url === undefined) {
-        api.tabs.get(tabId).then(full => index.ingest(full)).catch(report);
+        api.tabs.get(tabId)
+            .then(full => {
+                index.ingest(full);
+                scheduleRebuild();
+            })
+            .catch(report);
     }
     else {
         index.forget(tabId);
+        scheduleRebuild();
     }
-    scheduleRebuild();
 });
 
 api.tabs.onAttached.addListener(() => {
@@ -397,10 +405,14 @@ async function onClick (info, tab) {
     }
 
     if (info.menuItemId === DISMISS_ROOT_ID) {
-        /* Clicking the disabled root is how a user discovers the
-         * feature before granting the permission, so send them
-         * somewhere they can grant it. */
-        await api.runtime.openOptionsPage();
+        /* Pressing the root is how a user discovers the feature before
+         * granting the permission, so send them somewhere they can grant
+         * it. Once it is granted the root is just a label, and clicking a
+         * label should do nothing rather than throw the settings page in
+         * someone's face. */
+        const granted = await api.permissions.contains({
+            permissions: ['bookmarks'] });
+        if (!granted) await api.runtime.openOptionsPage();
         return;
     }
 
