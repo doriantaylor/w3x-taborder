@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    supportsTabContext, menuContexts, groupMenu, groupSubmenus, flatten,
+    ROOT_ID,
+} from '../lib/menus.js';
+import { DomainIndex } from '../lib/domain-index.js';
+import { makeTab } from './fakes.js';
+
+test('the tab context is detected from the ContextType enum', () => {
+    assert.equal(supportsTabContext({ ContextType: { TAB: 'tab' } }), true);
+    assert.equal(supportsTabContext({ ContextType: { PAGE: 'page' } }), false);
+    assert.equal(supportsTabContext({}), false);
+    assert.equal(supportsTabContext(undefined), false);
+});
+
+test('menu contexts fall back to the action context below Chrome 150', () => {
+    assert.deepEqual(
+        menuContexts({ ContextType: { TAB: 'tab' } }), ['tab', 'page']);
+    /* No throw, no `tab`: the fallback path. */
+    assert.deepEqual(menuContexts({ ContextType: {} }), ['action', 'page']);
+    assert.deepEqual(menuContexts(undefined), ['action', 'page']);
+});
+
+test('a mask of tabs already filling the window is skipped', () => {
+    const tabs = [
+        makeTab(1, 'https://dildo.biz/a', { index: 0 }),
+        makeTab(2, 'https://dildo.biz/b', { index: 1 }),
+    ];
+    const item = groupMenu({
+        id: 'x',
+        mask: '*.dildo.biz',
+        mine: tabs,
+        other: [],
+        windowIds: [1, 2],
+    });
+    assert.equal(item, null);
+});
+
+test('a mask with tabs elsewhere offers two variants', () => {
+    /* `mine` carries only the covered tabs of this window, as
+     * groupSubmenus passes it. One covered tab out of two in the
+     * window, plus one elsewhere, is the two-variant case. */
+    const mine = [makeTab(1, 'https://dildo.biz/a', { index: 0 })];
+    const other = [makeTab(3, 'https://dildo.biz/c', { windowId: 2 })];
+    const item = groupMenu({
+        id: 'x',
+        mask: '*.dildo.biz',
+        mine,
+        other,
+        windowIds: [1, 2],
+    });
+
+    assert.equal(item.title, '*.dildo.biz');
+    assert.equal(item.children.length, 2);
+    assert.match(item.children[0].title, /From This Window Only \(1\)/);
+    assert.match(item.children[1].title, /From All Windows \(2\)/);
+});
+
+test('a mask covering the whole window is a single recycling item', () => {
+    /* All of this window's tabs are covered and more live elsewhere:
+     * there is nothing to reorder here, so the single item just means
+     * "bring the rest over", and the count includes them. */
+    const mine = [
+        makeTab(1, 'https://dildo.biz/a', { index: 0 }),
+        makeTab(2, 'https://dildo.biz/b', { index: 1 }),
+    ];
+    const other = [makeTab(3, 'https://dildo.biz/c', { windowId: 2 })];
+    const item = groupMenu({
+        id: 'x',
+        mask: '*.dildo.biz',
+        mine,
+        other,
+        windowIds: [1, 2],
+    });
+    assert.equal(item.recycle, true);
+    assert.equal(item.children, undefined);
+    assert.equal(item.title, '*.dildo.biz (3)');
+});
+
+test('groupSubmenus walks the active tab masks narrowest first', () => {
+    const index = new DomainIndex();
+    const tabs = [
+        makeTab(1, 'https://foobar.dildo.biz/a', { index: 0, active: true }),
+        makeTab(2, 'https://other.biz/b', { index: 1 }),
+    ];
+    index.rebuild(tabs);
+
+    const group = groupSubmenus({
+        index,
+        active: tabs[0],
+        windowTabs: tabs,
+        includePinned: false,
+    });
+
+    /* Every mask has somewhere to move to only if tabs live
+     * elsewhere; here they are all in this window, so each mask that
+     * is a strict subset offers a reorder, and the widest (which is
+     * the whole window) is skipped. */
+    const titles = group.items.map(item => item.title);
+    assert.ok(titles.some(title => title.startsWith('*.foobar.dildo.biz')));
+    assert.ok(titles.some(title => title.startsWith('*.dildo.biz')));
+    assert.equal(group.enabled, true);
+});
+
+test('groupSubmenus excludes pinned tabs unless asked for them', () => {
+    const index = new DomainIndex();
+    const tabs = [
+        makeTab(1, 'https://dildo.biz/a', { index: 0, active: true, pinned: true }),
+        makeTab(2, 'https://dildo.biz/b', { index: 1 }),
+        makeTab(3, 'https://elsewhere.example/c', { index: 2 }),
+    ];
+    index.rebuild(tabs);
+
+    const excluded = groupSubmenus({
+        index, active: tabs[1], windowTabs: tabs, includePinned: false });
+    const included = groupSubmenus({
+        index, active: tabs[1], windowTabs: tabs, includePinned: true });
+
+    /* With pinned excluded, the dildo mask covers only tab 2; with
+     * pinned included it covers both. The tab counts are the visible
+     * difference. */
+    const count = (group, prefix) => group.items
+        .filter(item => item.title.startsWith(prefix))
+        .flatMap(item => item.children || [item])
+        .map(item => item.tabs.length)[0];
+
+    assert.equal(count(excluded, '*.dildo.biz'), 1);
+    assert.equal(count(included, '*.dildo.biz'), 2);
+});
+
+test('groupSubmenus reports disabled for a tab with no URL', () => {
+    const index = new DomainIndex();
+    const blank = makeTab(1, '');
+    const group = groupSubmenus({
+        index, active: blank, windowTabs: [blank], includePinned: false });
+    assert.deepEqual(group, { enabled: false, items: [] });
+});
+
+test('every described item hangs off the root or another described item', () => {
+    const index = new DomainIndex();
+    const tabs = [
+        makeTab(1, 'https://a.example/x', { index: 0, active: true }),
+        makeTab(2, 'https://b.other/y', { index: 1 }),
+        makeTab(3, 'https://b.other/z', { index: 2, windowId: 2 }),
+    ];
+    index.rebuild(tabs);
+
+    const group = groupSubmenus({
+        index, active: tabs[0], windowTabs: [tabs[0], tabs[1]],
+        includePinned: false });
+
+    const flat = flatten(group.items);
+    const known = new Set(flat.map(item => item.id));
+    for (const item of flat) {
+        assert.ok(item.parentId === ROOT_ID || known.has(item.parentId),
+            `${item.id} has an unknown parent ${item.parentId}`);
+    }
+});

@@ -1,0 +1,19 @@
+{
+    "name": "w3x-taborder",
+    "version": "0.3.0",
+    "description": "Tabs ordered by domain, as god intended.",
+    "type": "module",
+    "private": true,
+    "homepage": "https://github.com/doriantaylor/w3x-taborder",
+    "repository": {
+        "type": "git",
+        "url": "git@github.com:doriantaylor/w3x-taborder.git"
+    },
+    "license": "Apache-2.0",
+    "scripts": {
+        "test": "node --test"
+    },
+    "engines": {
+        "node": ">=20"
+    }
+}
