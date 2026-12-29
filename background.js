@@ -83,7 +83,7 @@ function scheduleRebuild () {
     if (rebuildTimer !== null) clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => {
         rebuildTimer = null;
-        rebuildMenu().catch(report);
+        requestRebuild();
     }, REBUILD_DELAY);
 }
 
@@ -198,6 +198,23 @@ async function createItem (item, contexts) {
     }
 }
 
+/* The menu rebuild is not re-entrant: `created` and `handlers` are
+ * replaced wholesale partway through it, so two overlapping runs would
+ * interleave their removals and creations and leave the record of what
+ * exists disagreeing with what actually does. Every trigger — tab
+ * activation, index churn, a storage change, a click — funnels through
+ * this chain. */
+let menuQueue = Promise.resolve();
+
+/**
+ * Queue a menu rebuild behind any that is already running.
+ * @returns {Promise<void>}
+ */
+function requestRebuild () {
+    menuQueue = menuQueue.then(() => rebuildMenu()).catch(report);
+    return menuQueue;
+}
+
 /**
  * Rebuild the dynamic parts of the menu for the active tab.
  * @returns {Promise<void>}
@@ -267,13 +284,13 @@ async function onInstalled () {
     await api.storage.sync.set(DEFAULTS);
     await createSkeleton();
     await rebuildIndex();
-    await rebuildMenu();
+    await requestRebuild();
 }
 
 async function onStartup () {
     await createSkeleton();
     await rebuildIndex();
-    await rebuildMenu();
+    await requestRebuild();
 }
 
 api.runtime.onInstalled.addListener(() => onInstalled().catch(report));
@@ -327,7 +344,12 @@ api.tabs.onDetached.addListener(() => {
 });
 
 api.tabs.onReplaced.addListener((added, removed) => {
+    /* A prerendered page being swapped in arrives as a new tab id with
+     * no other event, so the replacement has to be indexed explicitly;
+     * forgetting only the old id would leave the new one unknown until
+     * something unrelated touched it. */
     index.forget(removed);
+    api.tabs.get(added).then(tab => index.ingest(tab)).catch(report);
     undo.invalidate();
     scheduleRebuild();
 });
@@ -341,7 +363,7 @@ api.tabs.onMoved.addListener(() => {
 });
 
 api.tabs.onActivated.addListener(() => {
-    rebuildMenu().catch(report);
+    requestRebuild();
 });
 
 api.windows.onCreated.addListener(() => {
@@ -349,7 +371,7 @@ api.windows.onCreated.addListener(() => {
 });
 
 api.storage.onChanged.addListener(() => {
-    rebuildMenu().catch(report);
+    requestRebuild();
 });
 
 api.contextMenus.onClicked.addListener((info, tab) => {
@@ -364,13 +386,13 @@ api.contextMenus.onClicked.addListener((info, tab) => {
  */
 async function onClick (info, tab) {
     if (info.menuItemId === ROOT_ID) {
-        await rebuildMenu();
+        await requestRebuild();
         return;
     }
 
     if (info.menuItemId === UNDO_ID) {
         await undoSorted({ tabs: api.tabs, undo });
-        await rebuildMenu();
+        await requestRebuild();
         return;
     }
 
@@ -395,7 +417,7 @@ async function onClick (info, tab) {
             { bookmarks: api.bookmarks, tabs: api.tabs },
             item.folderId,
             item.tabs);
-        await rebuildMenu();
+        await requestRebuild();
         return;
     }
 
@@ -413,12 +435,12 @@ async function onClick (info, tab) {
         item.recycle === true,
         state.includePinned);
 
-    if (context) await rebuildMenu();
+    if (context) await requestRebuild();
 }
 
 /* Warm the index on boot, so an event page that woke for a reason
  * other than a tab event still has one. */
-rebuildIndex().then(() => rebuildMenu()).catch(report);
+rebuildIndex().then(() => requestRebuild()).catch(report);
 
 /**
  * Sweep every mapped tab in the window the menu was invoked on.
@@ -452,5 +474,5 @@ async function runSweep (tab) {
     await sweep({ bookmarks: api.bookmarks, tabs: api.tabs }, live,
         windowTabs);
 
-    await rebuildMenu();
+    await requestRebuild();
 }
